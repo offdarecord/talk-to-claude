@@ -91,16 +91,16 @@ class MainActivity : Activity() {
         addView(heading("Pinned projects"))
         addView(
             text(
-                "Each one gets its own tile on the car's screen and starts a new chat in that project. Open the " +
-                    "project on claude.ai in a browser and copy the page's address. Type the name exactly as Claude " +
-                    "shows it.",
+                "Each one gets its own tile on the car's screen and starts voice mode in that project. Projects with " +
+                    "threads carry on in their main chat, others start a new one. Open the project on claude.ai in a " +
+                    "browser and copy the page's address. Type the name exactly as Claude shows it.",
                 14,
             ),
         )
         pins = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }.also(::addView)
         showPins()
         val name = field("Project name", InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).also(::addView)
-        val link = field("https://claude.ai/project/…", InputType.TYPE_TEXT_VARIATION_URI).also(::addView)
+        val link = field("https://claude.ai/…/project/…", InputType.TYPE_TEXT_VARIATION_URI).also(::addView)
         addView(
             button("Pin project") {
                 val project = Project.from(name.text.toString(), link.text.toString())

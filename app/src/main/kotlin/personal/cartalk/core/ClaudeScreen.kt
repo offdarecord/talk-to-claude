@@ -32,6 +32,16 @@ class ClaudeScreen(private val roots: List<UiNode> = emptyList()) {
     }?.let { ClaudeScreen(listOf(it)) }
 
     /**
+     * The page of the newer kind of project called [name]. It is a chat itself, so it can have messages. The name in
+     * the title bar isn't enough, because a chat can be called the same. Only a project has an overview.
+     */
+    fun threadedProjectPage(name: String): ClaudeScreen? = roots.firstOrNull { root ->
+        val titleBar = root.visible().filter { it.centerY < root.top + root.height / 6 }.toList()
+        root !in newChatRoots && titleBar.any { clean(it.label) == "open overview" } &&
+            titleBar.any { clean(it.label) == clean(name) || clean(it.text) == clean(name) }
+    }?.let { ClaudeScreen(listOf(it)) }
+
+    /**
      * A chat with nothing in it yet. It doesn't say which project it's in, so only trust it after opening it. Never
      * the home screen, whose button says "Talk with Claude".
      */
@@ -146,6 +156,7 @@ class ClaudeScreen(private val roots: List<UiNode> = emptyList()) {
             "settings" -> "Settings"
             "new session" -> "New session"
             "new chat" -> "New chat"
+            "open overview" -> "Open overview"
             "add files and more" -> "Add files and more"
             "copy message" -> "Copy message"
             "good response" -> "Good response"

@@ -114,7 +114,8 @@ class Talk(
         /** The part of the screen where voice mode may be started, or null if it isn't there yet. */
         fun target(screen: ClaudeScreen): ClaudeScreen? = when {
             project != null -> {
-                val page = screen.projectPage(project.name)
+                val page =
+                    if (project.threaded) screen.threadedProjectPage(project.name) else screen.projectPage(project.name)
                 if (page != null) projectFound = true
                 page ?: if (sessionAsked) screen.emptyChat else null
             }
@@ -253,7 +254,8 @@ class Talk(
             // still shows its voice button, before we've ever seen or heard voice mode.
             val button = if (attempts < 3 && now() >= nextAttempt) target.voiceButton else null
             // The project's page may have no voice button. Then open a chat there first.
-            val mayAskSession = chat.project != null && sessionAttempts < 3 && now() >= nextSessionAttempt
+            val mayAskSession =
+                chat.project?.threaded == false && sessionAttempts < 3 && now() >= nextSessionAttempt
             val newSession = if (mayAskSession && target.voiceButton == null) target.newSessionButton else null
             // The assistant would start outside the project.
             val tryAssistant = chat.project == null && chat.voice == Voice.NONE && age >= TRY_ASSISTANT_AFTER &&

@@ -4,7 +4,8 @@ An unofficial Android Auto tile for the Claude app. Tap it in your car and Claud
 your own Claude subscription. No root, no API key, no internet permission.
 
 - Start a new chat or keep talking in the last one.
-- Pin your Claude projects. Each gets its own tile, which starts a new chat in that project.
+- Pin your Claude projects. Each gets its own tile, which starts voice mode in that project: in its main chat if the
+  project has threads, otherwise in a new chat.
 - Presses "Tap to resume" for you when something interrupts Claude.
 - Put music on and Claude closes. Pause stops Claude and brings your music back.
 

@@ -12,6 +12,7 @@ import personal.cartalk.core.Talk.Phase
 
 class ProjectTest {
     private val boat = Project(ID, "Boat plans")
+    private val score = Project(CHAN, "ScoreScan")
 
     // ---- pinning ----
 
@@ -23,16 +24,26 @@ class ProjectTest {
         assertEquals("https://claude.ai/project/$ID", boat.link)
     }
 
+    @Test fun `a project with threads has another kind of link, where capitals matter`() {
+        for (link in listOf(
+            "https://claude.ai/code/project/$CHAN", "claude.ai/code/project/$CHAN?overviewTab=library",
+        )) assertEquals(link, score, Project.from("ScoreScan", link))
+        assertEquals("https://claude.ai/code/project/$CHAN", score.link)
+        assertTrue(score.threaded)
+        assertFalse(boat.threaded)
+    }
+
     @Test fun `other links and missing names are refused`() {
         for (link in listOf(
             "", "https://claude.ai/chat/$ID", "https://claude.ai/project/123", "https://example.com/project/$ID",
             "https://example.com/?https://claude.ai/project/$ID", "https://claude.ai/project/${ID}0",
+            "https://claude.ai/project/$CHAN", "https://claude.ai/code/project/$ID", "https://claude.ai/code/$CHAN",
         )) assertNull(link, Project.from("Boat plans", link))
         assertNull(Project.from("  ", boat.link))
     }
 
     @Test fun `pins survive saving, in order`() {
-        val pins = listOf(boat, Project(ID.replace('0', '1'), "Été 2026: notes"))
+        val pins = listOf(boat, score, Project(ID.replace('0', '1'), "Été 2026: notes"))
         assertEquals(pins, Project.load(Project.save(pins)))
         assertEquals(emptyList<Project>(), Project.load(""))
     }
@@ -69,6 +80,27 @@ class ProjectTest {
         pass(8000)
         assertTrue(talking)
         assertEquals(Screen.SESSION, phone.voiceStartedFrom)
+    }
+
+    @Test fun `a project with threads talks in its main chat, messages and all`() = drive {
+        phone.show(Screen.CHAT)
+        phone.projectName = "ScoreScan"
+        phone.loadTime = 5000
+        talk.start(fresh = true, score)
+        pass(5200)
+        assertEquals(0, phone.voicePresses)
+        pass(8000)
+        assertTrue(talking)
+        assertEquals(score, phone.openedProject)
+        assertEquals(0, phone.sessionPresses)
+        assertEquals(Screen.PROJECT, phone.voiceStartedFrom)
+    }
+
+    @Test fun `a project with threads is refused under another name`() = drive {
+        talk.start(fresh = true, score)
+        pass(30000)
+        assertTrue(detail, "check its name" in detail)
+        assertEquals(0, phone.voicePresses + phone.sessionPresses)
     }
 
     @Test fun `an ignored New session press is tried again`() = drive {
@@ -125,6 +157,15 @@ class ProjectTest {
         assertNull(screen.projectPage("Boat plans"))
     }
 
+    @Test fun `an ordinary chat named after a project with threads isn't that project`() {
+        root.add(title())
+        assertNull(screen.threadedProjectPage("Boat plans"))
+        root.add(UiNode(label = "Open overview", left = 940, top = 1200, right = 1010, bottom = 1280)) // in a message
+        assertNull(screen.threadedProjectPage("Boat plans"))
+        root.add(UiNode(label = "Open overview", left = 940, top = 210, right = 1010, bottom = 280))
+        assertNotNull(screen.threadedProjectPage("Boat plans"))
+    }
+
     @Test fun `the home screen isn't a project's page or a chat in one`() {
         root.add(title()).add(UiNode(label = "Talk with Claude", clickable = true, right = 100, bottom = 100))
         assertNull(screen.projectPage("Boat plans"))
@@ -138,6 +179,7 @@ class ProjectTest {
     }
 
     private companion object {
+        const val CHAN = "chan_01AbCdEfGhJkMnPqRsTuVwXy"
         const val ID = "0191a2b3-c4d5-6789-abcd-ef0123456789"
     }
 }

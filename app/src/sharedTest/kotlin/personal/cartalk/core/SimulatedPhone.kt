@@ -228,7 +228,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
         val root = UiNode(right = 1080, bottom = 2424)
         if (screen == Screen.PROJECT || screen == Screen.SESSION) {
             if (screen == Screen.PROJECT) root.addProjectPage()
-            if (screen == Screen.SESSION || projectHasVoiceButton) root.addChatControls()
+            if (screen == Screen.SESSION || (projectHasVoiceButton && openedProject?.threaded != true)) root.addChatControls()
             return ClaudeScreen(listOf(root))
         }
         val quote = "Earlier you said Claude showed \"$BANNER\" and then asked for an unlock, with or without music"
@@ -244,7 +244,23 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
         return ClaudeScreen(listOf(root))
     }
 
+    /** As seen on a Pixel 10 Pro XL with Claude 1.261223.19. */
+    private fun UiNode.addThreadedProjectPage() {
+        add(
+            UiNode(clickable = true, left = 198, top = 183, right = 578, bottom = 315)
+                .add(UiNode(projectName, left = 319, top = 215, right = 556, bottom = 282)),
+        )
+        add(
+            UiNode(clickable = true, left = 911, top = 183, right = 1043, bottom = 315)
+                .add(UiNode(label = "Open overview", left = 940, top = 210, right = 1010, bottom = 280)),
+        )
+        add(UiNode("New session", clickable = true, left = 127, top = 350, right = 992, bottom = 482))
+        add(UiNode(label = "Copy message", clickable = true, left = 54, top = 500, right = 120, bottom = 560))
+        addChatControls()
+    }
+
     private fun UiNode.addProjectPage() {
+        if (openedProject?.threaded == true) return addThreadedProjectPage()
         add(UiNode(projectName, left = 54, top = 200, right = 700, bottom = 280))
         add(UiNode("New chat", clickable = true, left = 54, top = 600, right = 1026, bottom = 700))
         if (projectHasVoiceButton) return
