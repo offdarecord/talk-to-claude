@@ -12,7 +12,7 @@ import personal.cartalk.core.Talk.Phase
 
 class ProjectTest {
     private val boat = Project(ID, "Boat plans")
-    private val score = Project(CHAN, "ScoreScan")
+    private val garden = Project(CHAN, "Garden")
 
     // ---- pinning ----
 
@@ -27,9 +27,9 @@ class ProjectTest {
     @Test fun `a project with threads has another kind of link, where capitals matter`() {
         for (link in listOf(
             "https://claude.ai/code/project/$CHAN", "claude.ai/code/project/$CHAN?overviewTab=library",
-        )) assertEquals(link, score, Project.from("ScoreScan", link))
-        assertEquals("https://claude.ai/code/project/$CHAN", score.link)
-        assertTrue(score.threaded)
+        )) assertEquals(link, garden, Project.from("Garden", link))
+        assertEquals("https://claude.ai/code/project/$CHAN", garden.link)
+        assertTrue(garden.threaded)
         assertFalse(boat.threaded)
     }
 
@@ -43,7 +43,7 @@ class ProjectTest {
     }
 
     @Test fun `pins survive saving, in order`() {
-        val pins = listOf(boat, score, Project(ID.replace('0', '1'), "Été 2026: notes"))
+        val pins = listOf(boat, garden, Project(ID.replace('0', '1'), "Été 2026: notes"))
         assertEquals(pins, Project.load(Project.save(pins)))
         assertEquals(emptyList<Project>(), Project.load(""))
     }
@@ -84,20 +84,20 @@ class ProjectTest {
 
     @Test fun `a project with threads talks in its main chat, messages and all`() = drive {
         phone.show(Screen.CHAT)
-        phone.projectName = "ScoreScan"
+        phone.projectName = "Garden"
         phone.loadTime = 5000
-        talk.start(fresh = true, score)
+        talk.start(fresh = true, garden)
         pass(5200)
         assertEquals(0, phone.voicePresses)
         pass(8000)
         assertTrue(talking)
-        assertEquals(score, phone.openedProject)
+        assertEquals(garden, phone.openedProject)
         assertEquals(0, phone.sessionPresses)
         assertEquals(Screen.PROJECT, phone.voiceStartedFrom)
     }
 
     @Test fun `a project with threads is refused under another name`() = drive {
-        talk.start(fresh = true, score)
+        talk.start(fresh = true, garden)
         pass(30000)
         assertTrue(detail, "check its name" in detail)
         assertEquals(0, phone.voicePresses + phone.sessionPresses)
