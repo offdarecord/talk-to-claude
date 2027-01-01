@@ -23,6 +23,9 @@ class Drive(private val test: TestScope) {
     var talk = newTalk()
         private set
 
+    val list = ProjectList(phone, phone, phone, test.backgroundScope, now, { talk.busy || phase == Talk.Phase.STOPPING }, log = {})
+    val names get() = list.state.value.projects.map { it.name }
+
     val phase get() = talk.state.value.phase
     val detail get() = talk.state.value.detail
     val talking get() = phase == Talk.Phase.TALKING && phone.alive && phone.screen != SimulatedPhone.Screen.PAUSED

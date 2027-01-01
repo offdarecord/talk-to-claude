@@ -33,6 +33,7 @@ class AndroidPhone(private val context: Context) : Phone {
 
     override fun claudeScreen() = helper?.claudeScreen() ?: ClaudeScreen()
     override fun press(node: UiNode) = helper?.press(node) ?: false
+    override fun scroll(node: UiNode, forward: Boolean) = helper?.scroll(node, forward) ?: false
     override fun touch(node: UiNode) = helper?.touch(node) ?: false
 
     override fun goBack() {

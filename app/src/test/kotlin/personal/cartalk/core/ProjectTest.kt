@@ -39,7 +39,7 @@ class ProjectTest {
             "https://example.com/?https://claude.ai/project/$ID", "https://claude.ai/project/${ID}0",
             "https://claude.ai/project/$CHAN", "https://claude.ai/code/project/$ID", "https://claude.ai/code/$CHAN",
         )) assertNull(link, Project.from("Boat plans", link))
-        assertNull(Project.from("  ", boat.link))
+        assertNull(Project.from("  ", checkNotNull(boat.link)))
     }
 
     @Test fun `pins survive saving, in order`() {

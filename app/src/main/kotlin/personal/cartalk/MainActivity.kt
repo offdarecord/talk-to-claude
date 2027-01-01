@@ -32,6 +32,8 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var testButton: Button
     private lateinit var pins: LinearLayout
+    private lateinit var listed: TextView
+    private lateinit var updateButton: Button
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -88,10 +90,21 @@ class MainActivity : Activity() {
         status = text("").also(::addView)
         testButton = button("") { if (talk.busy) talk.stop() else talk.start(fresh = true) }.also(::addView)
 
+        addView(heading("Projects"))
+        addView(
+            text(
+                "The Projects tab on the car's screen shows the projects in Claude's own list. It is read again when " +
+                    "the car connects, and when you open the list in Claude.",
+                14,
+            ),
+        )
+        listed = text("").also(::addView)
+        updateButton = button("Update now") { app.projects.update() }.also(::addView)
+
         addView(heading("Pinned projects"))
         addView(
             text(
-                "Each one gets its own tile on the car's screen and starts voice mode in that project. Projects with " +
+                "Optional. Each one gets its own tile next to Talk to Claude and opens a little faster. Projects with " +
                     "threads carry on in their main chat, others start a new one. Open the project on claude.ai in a " +
                     "browser and copy the page's address. Type the name exactly as Claude shows it.",
                 14,
@@ -137,6 +150,7 @@ class MainActivity : Activity() {
         super.onResume()
         refreshing = scope.launch {
             launch { talk.state.collect { show() } }
+            launch { app.projects.state.collect { show() } }
             // The checklist changes without telling us.
             while (true) {
                 show()
@@ -171,6 +185,14 @@ class MainActivity : Activity() {
             Phase.IDLE -> state.detail.ifEmpty { "Ready" }
         }
         testButton.text = if (state.busy) "Stop" else "Talk to Claude"
+        val list = app.projects.state.value
+        listed.text = when {
+            list.updating -> "Reading Claude's list"
+            list.problem.isNotEmpty() -> list.problem
+            list.projects.isEmpty() -> "Nothing read yet"
+            else -> list.projects.joinToString("\n") { "•  ${it.name}" }
+        }
+        updateButton.isEnabled = !list.updating && !state.busy
     }
 
     private fun pin(projects: List<Project>) {

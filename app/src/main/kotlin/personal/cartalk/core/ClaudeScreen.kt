@@ -22,6 +22,30 @@ class ClaudeScreen(private val roots: List<UiNode> = emptyList()) {
         }
     }
 
+    /** Claude's list of projects, if it is on the screen. */
+    val projectList: ProjectRows? by lazy {
+        roots.firstOrNull { root -> root.visible().any { clean(it.label) == "search projects" } }?.let(::ProjectRows)
+    }
+
+    /** The rows in view. One row is a single button that says "Name, Pinned, Private project, 4 days ago". */
+    class ProjectRows(root: UiNode) {
+        private val rows = root.visible().filter { it.clickable && it.enabled }
+            .mapNotNull { node -> nameIn(node.label)?.let { it to node } }.toList()
+        val names = rows.map { it.first }.distinct()
+
+        /** The part that scrolls, or null if everything fits. */
+        val scroller = root.visible().filter { it.scrollable && it.height > it.width / 2 }.maxByOrNull { it.area }
+
+        fun row(name: String) = rows.firstOrNull { clean(it.first) == clean(name) }?.second
+    }
+
+    /** The tab at the bottom that leads to the list. Null while it is selected, because then it can't be pressed. */
+    val projectsTab: UiNode? by lazy {
+        all.filter { clean(it.label) == "projects" }
+            .mapNotNull { node -> node.andParents().take(2).firstOrNull { it.clickable && it.enabled } }
+            .maxByOrNull { it.centerY }
+    }
+
     /**
      * The page of the project called [name]. The link can briefly show the previous conversation first, which may
      * even be in the same project, so anything with messages in it doesn't count. Neither does the home screen.
@@ -102,9 +126,17 @@ class ClaudeScreen(private val roots: List<UiNode> = emptyList()) {
             "end conversation", "end chat", "exit", "exit voice mode", "leave voice mode", "close voice mode",
             "close voice", "close",
         )
+        /** A name can have commas in it, so look for the last part that says what kind of project it is. */
+        private val PROJECT_ROW = Regex("(.+), (?:\\p{L}+ )?project(?:, [^,]+)*", RegexOption.IGNORE_CASE)
+
+        private fun nameIn(label: String): String? =
+            PROJECT_ROW.matchEntire(label.trim().replace(whitespace, " "))?.groupValues?.get(1)?.removeSuffix(", Pinned")
+
         private val MESSAGE_CONTROLS = setOf("copy message", "good response", "bad response")
 
         private fun UiNode.hasMessages() = all().any { clean(it.label) in MESSAGE_CONTROLS }
+
+        private val UiNode.area get() = width.toLong() * height
 
         /** Leaves out what is parked outside the screen, such as a closed side menu that lists projects. */
         private fun UiNode.visible() =
@@ -143,8 +175,6 @@ class ClaudeScreen(private val roots: List<UiNode> = emptyList()) {
         private val whitespace = Regex("\\s+")
         private fun clean(s: String) = s.trim().lowercase(Locale.ROOT).replace(whitespace, " ")
 
-        private val UiNode.area get() = width.toLong() * height
-
         private fun UiNode.controlName(): String? = when (val name = clean(label)) {
             in VOICE -> "Voice mode"
             in END -> "End"
@@ -157,6 +187,10 @@ class ClaudeScreen(private val roots: List<UiNode> = emptyList()) {
             "new session" -> "New session"
             "new chat" -> "New chat"
             "open overview" -> "Open overview"
+            "projects" -> "Projects"
+            "search projects" -> "Search projects"
+            "open menu" -> "Open menu"
+            "go back" -> "Go back"
             "add files and more" -> "Add files and more"
             "copy message" -> "Copy message"
             "good response" -> "Good response"

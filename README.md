@@ -4,6 +4,7 @@ An unofficial Android Auto tile for the Claude app. Tap it in your car and Claud
 your own Claude subscription. No root, no API key, no internet permission.
 
 - Start a new chat or keep talking in the last one.
+- Talk in any of your Claude projects. The list on the car's screen keeps up with the one in Claude.
 - Pin your Claude projects. Each gets its own tile, which starts voice mode in that project: in its main chat if the
   project has threads, otherwise in a new chat.
 - Presses "Tap to resume" for you when something interrupts Claude.
@@ -31,7 +32,8 @@ Keep the phone unlocked while you drive. Android's **Extend Unlock** can do that
 ## Privacy
 
 The helper uses Android's accessibility access to press buttons in Claude. That access is powerful, so the app looks
-only at Claude, stores nothing it reads and can't go online. The names and links of projects you pin stay on the phone.
+only at Claude and can't go online. It keeps the names of your projects, and the links of those you pin, on the phone
+and nothing else.
 
 ## Build
 

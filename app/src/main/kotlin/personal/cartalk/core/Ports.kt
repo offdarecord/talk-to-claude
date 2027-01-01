@@ -21,6 +21,9 @@ interface Phone {
     /** False if the control was already gone. */
     fun press(node: UiNode): Boolean
 
+    /** Scrolls a list by about a screen. False if it was already at that end. */
+    fun scroll(node: UiNode, forward: Boolean): Boolean
+
     /** Touches the middle of an element, for text that responds to touch but isn't marked as a button. */
     fun touch(node: UiNode): Boolean
     fun goBack()
@@ -74,4 +77,7 @@ interface Options {
 
     /** Projects on the car's screen, in the order they were pinned. */
     var pinned: List<Project>
+
+    /** Projects last seen in Claude's own list, in Claude's order. */
+    var listed: List<Project>
 }

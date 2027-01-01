@@ -4,16 +4,28 @@ package personal.cartalk.core
 data class Project(val id: String, val name: String) {
     /** The newer kind of project, with threads. Its page is one ongoing chat, so there is no new chat to start. */
     val threaded get() = id.startsWith(THREADED)
-    val link get() = "https://claude.ai/${if (threaded) "code/project" else "project"}/$id"
+
+    /** Found in Claude's list, which shows no links. It is opened by its name in that list. */
+    val listed get() = id.startsWith(LISTED)
+
+    /** Null if it's [listed]. */
+    val link get() = if (listed) null else "https://claude.ai/${if (threaded) "code/project" else "project"}/$id"
 
     companion object {
         private const val THREADED = "chan_"
+        private const val LISTED = "list_"
         private const val UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
         private const val CHAN = "$THREADED[0-9A-Za-z]+"
         private val LINK =
             Regex("(?:https?://)?(?:www\\.)?claude\\.ai/(?:project/((?i:$UUID))|code/project/($CHAN))(?:[/?#].*)?")
-        private val SAVED = Regex("($UUID|$CHAN) (.+)")
+        private val SAVED = Regex("($UUID|$CHAN|$LISTED[0-9a-f]+) (.+)")
         private val whitespace = Regex("\\s+")
+
+        /** The same name always gets the same id, so the car can ask for it after an update. */
+        fun listed(name: String): Project {
+            val tidy = name.trim().replace(whitespace, " ")
+            return Project(LISTED + tidy.toByteArray().joinToString("") { "%02x".format(it) }, tidy)
+        }
 
         /** Null if there is no name or [link] isn't a link to a project. Only the project's id is kept from it. */
         fun from(name: String, link: String): Project? {

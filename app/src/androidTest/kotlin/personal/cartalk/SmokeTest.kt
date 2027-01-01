@@ -41,8 +41,9 @@ class SmokeTest {
 
     @Test fun tileOffersANewChatAndTheLastOne() {
         val tile = connect()
-        assertEquals(listOf("claude"), tile.children(tile.root))
+        assertEquals(listOf("claude", "projects"), tile.children(tile.root))
         assertEquals(listOf("new", "current"), tile.children("claude"))
+        assertEquals("refresh", tile.children("projects").first())
     }
 
     @Test fun tileIsReadyForPlay() {

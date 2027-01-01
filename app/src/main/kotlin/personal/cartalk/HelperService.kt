@@ -18,8 +18,8 @@ import personal.cartalk.core.ClaudeScreen
 import personal.cartalk.core.UiNode
 
 /**
- * Presses buttons in the Claude app, and only there. It looks at no other app, stores nothing it reads, and the app
- * has no internet permission, so nothing can be sent anywhere.
+ * Presses buttons in the Claude app, and only there. It looks at no other app, keeps only the names of your projects,
+ * and the app has no internet permission, so nothing can be sent anywhere.
  */
 class HelperService : AccessibilityService() {
     private var awake: View? = null
@@ -52,7 +52,9 @@ class HelperService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        if (event.packageName?.contentEquals(CLAUDE) == true) app.talk.claudeChanged()
+        if (event.packageName?.contentEquals(CLAUDE) != true) return
+        app.talk.claudeChanged()
+        app.projects.claudeChanged()
     }
 
     /** Copies what Claude is showing. Windows of other apps are skipped without being read. */
@@ -99,6 +101,7 @@ class HelperService : AccessibilityService() {
                 label = node.contentDescription?.toString().orEmpty(),
                 clickable = node.isClickable,
                 enabled = node.isEnabled,
+                scrollable = node.isScrollable,
                 left = at.left,
                 top = at.top,
                 right = at.right,
@@ -118,6 +121,12 @@ class HelperService : AccessibilityService() {
 
     fun press(node: UiNode): Boolean =
         (node.source as? AccessibilityNodeInfo)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
+
+    fun scroll(node: UiNode, forward: Boolean): Boolean {
+        val action =
+            if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        return (node.source as? AccessibilityNodeInfo)?.performAction(action) ?: false
+    }
 
     /** Gestures are global. Confirm the target still belongs to the active Claude window immediately before tapping. */
     fun touch(node: UiNode): Boolean {

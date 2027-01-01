@@ -14,8 +14,13 @@ import android.os.SystemClock
 import android.service.media.MediaBrowserService
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import personal.cartalk.core.Options
+import personal.cartalk.core.ProjectList
 import personal.cartalk.core.Talk
 import personal.cartalk.core.Talk.Phase
 
@@ -25,16 +30,22 @@ import personal.cartalk.core.Talk.Phase
  */
 class CarTileService : MediaBrowserService() {
     private lateinit var tile: TileSession
+    private val scope = MainScope()
 
     override fun onCreate() {
         super.onCreate()
-        tile = TileSession(this, app.talk, app.options)
+        tile = TileSession(this, app.talk, app.options, app.projects)
         sessionToken = tile.token
         running = this
+        scope.launch {
+            app.projects.state.map { it.projects }.distinctUntilChanged().drop(1)
+                .collect { notifyChildrenChanged(PROJECTS_TAB) }
+        }
     }
 
     override fun onDestroy() {
         if (running === this) running = null
+        scope.cancel()
         tile.release()
         super.onDestroy()
     }
@@ -44,6 +55,7 @@ class CarTileService : MediaBrowserService() {
         // "Recent" asks for something to resume after a restart. There is nothing.
         if (!allowed || hints?.getBoolean(BrowserRoot.EXTRA_RECENT) == true) return null
         Report.add("Car screen connected: $who")
+        if (who == AndroidPhone.ANDROID_AUTO) app.projects.carConnected()
         val style = Bundle()
         style.putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true)
         style.putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2) // big tiles
@@ -54,12 +66,21 @@ class CarTileService : MediaBrowserService() {
     override fun onLoadChildren(parent: String, result: Result<List<MediaItem>>) {
         result.sendResult(
             when (parent) {
-                ROOT -> listOf(item(TAB, "Claude", null, R.drawable.ic_talk, MediaItem.FLAG_BROWSABLE))
+                ROOT -> listOf(
+                    item(TAB, "Claude", null, R.drawable.ic_talk, MediaItem.FLAG_BROWSABLE),
+                    item(PROJECTS_TAB, "Projects", null, R.drawable.ic_projects, MediaItem.FLAG_BROWSABLE),
+                )
                 TAB -> listOf(
                     item(NEW_CHAT, "Talk to Claude", "New chat", R.drawable.art_talk, MediaItem.FLAG_PLAYABLE),
                     item(CURRENT_CHAT, "Keep talking", "Last open chat", R.drawable.art_continue, MediaItem.FLAG_PLAYABLE),
                 ) + app.options.pinned.map {
                     item(PROJECT + it.id, it.name, "Pinned project", R.drawable.art_project, MediaItem.FLAG_PLAYABLE)
+                }
+                // The button goes first, a long list would hide it.
+                PROJECTS_TAB -> listOf(
+                    item(REFRESH, "Refresh", "Read the list in Claude again", R.drawable.art_refresh, MediaItem.FLAG_PLAYABLE),
+                ) + app.projects.state.value.projects.map {
+                    item(PROJECT + it.id, it.name, null, R.drawable.art_project, MediaItem.FLAG_PLAYABLE)
                 }
                 else -> emptyList()
             },
@@ -78,6 +99,7 @@ class CarTileService : MediaBrowserService() {
     companion object {
         private const val ROOT = "root"
         private const val TAB = "claude"
+        private const val PROJECTS_TAB = "projects"
         private var running: CarTileService? = null
 
         /** Shows a change to the pinned projects on a car screen that is already connected. */
@@ -96,13 +118,22 @@ class CarTileService : MediaBrowserService() {
 private const val NEW_CHAT = "new"
 private const val CURRENT_CHAT = "current"
 private const val PROJECT = "project:"
+private const val REFRESH = "refresh"
 
 /** Android's media controls and the conversation they operate, independent of the browser connection. */
-internal class TileSession(context: Context, private val talk: Talk, private val options: Options) {
+internal class TileSession(
+    context: Context,
+    private val talk: Talk,
+    private val options: Options,
+    private val projects: ProjectList,
+) {
     private val scope = MainScope()
     private val session = MediaSession(context, "TalkToClaude")
     private val connectedAt = SystemClock.elapsedRealtime()
     private var ignoredOnePlay = false
+
+    /** The driver pressed Refresh last, so say how that goes. */
+    private var refreshing = false
     private val newArt by lazy { context.picture(R.drawable.art_talk, 320) }
     private val currentArt by lazy { context.picture(R.drawable.art_continue, 320) }
     private val projectArt by lazy { context.picture(R.drawable.art_project, 320) }
@@ -110,9 +141,9 @@ internal class TileSession(context: Context, private val talk: Talk, private val
 
     init {
         session.setCallback(Buttons())
-        show(talk.state.value)
+        show(talk.state.value, projects.state.value)
         session.isActive = true
-        scope.launch { talk.state.collect(::show) }
+        scope.launch { combine(talk.state, projects.state, ::Pair).collect { (talk, list) -> show(talk, list) } }
     }
 
     fun release() {
@@ -120,14 +151,19 @@ internal class TileSession(context: Context, private val talk: Talk, private val
         session.release()
     }
 
-    private fun show(state: Talk.State) {
+    private fun show(state: Talk.State, list: ProjectList.State) {
+        if (state.busy) refreshing = false
         val project = state.project
         val (id, art) = when {
             project != null -> PROJECT + project.id to projectArt
             state.fresh -> NEW_CHAT to newArt
             else -> CURRENT_CHAT to currentArt
         }
-        val (title, subtitle, playback) = when (state.phase) {
+        val (title, subtitle, playback) = if (refreshing) when {
+            list.updating -> Triple("Updating projects", "One moment", PlaybackState.STATE_BUFFERING)
+            list.problem.isNotEmpty() -> Triple("Projects", list.problem, PlaybackState.STATE_ERROR)
+            else -> Triple("Projects updated", "${list.projects.size} in the list", PlaybackState.STATE_PAUSED)
+        } else when (state.phase) {
             Phase.STARTING -> Triple("Opening Claude", project?.name ?: "One moment", PlaybackState.STATE_BUFFERING)
             Phase.TALKING ->
                 Triple(project?.name ?: "Talking to Claude", "Press pause to stop", PlaybackState.STATE_PLAYING)
@@ -155,9 +191,17 @@ internal class TileSession(context: Context, private val talk: Talk, private val
 
     private inner class Buttons : MediaSession.Callback() {
         override fun onPlayFromMediaId(id: String, extras: Bundle?) {
-            val project = options.pinned.find { PROJECT + it.id == id }
+            if (id == REFRESH) {
+                Report.add("Car: chose $id")
+                refreshing = true
+                projects.update()
+                return show(talk.state.value, projects.state.value)
+            }
+            val chosen = (options.pinned + options.listed).find { PROJECT + it.id == id }
+            // A link opens faster than looking through the list.
+            val project = options.pinned.find { it.name == chosen?.name } ?: chosen
             if (id != NEW_CHAT && id != CURRENT_CHAT && project == null) return
-            Report.add("Car: chose " + if (project != null) "a pinned project" else id)
+            Report.add("Car: chose " + if (project != null) "a project" else id)
             talk.start(fresh = id != CURRENT_CHAT, project)
         }
 

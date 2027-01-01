@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import personal.cartalk.core.Options
 import personal.cartalk.core.Project
+import personal.cartalk.core.ProjectList
 import personal.cartalk.core.Talk
 
 /** Holds the one conversation that the tile, the setup screen and the helper share. Main thread only. */
@@ -26,6 +27,17 @@ class App : Application() {
             log = Report::add,
         )
     }
+    val projects by lazy {
+        ProjectList(
+            phone = phone,
+            car = car,
+            options = options,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+            now = SystemClock::elapsedRealtime,
+            talking = { talk.busy || talk.state.value.phase == Talk.Phase.STOPPING },
+            log = Report::add,
+        )
+    }
 }
 
 val Context.app get() = applicationContext as App
@@ -40,4 +52,8 @@ private class SavedOptions(context: Context) : Options {
     override var pinned: List<Project>
         get() = Project.load(prefs.getString("pinned", "").orEmpty())
         set(projects) = prefs.edit().putString("pinned", Project.save(projects)).apply()
+
+    override var listed: List<Project>
+        get() = Project.load(prefs.getString("listed", "").orEmpty())
+        set(projects) = prefs.edit().putString("listed", Project.save(projects)).apply()
 }

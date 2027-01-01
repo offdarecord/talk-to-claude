@@ -9,7 +9,7 @@ import kotlinx.coroutines.launch
  * Pixel 11 was seen to behave, and no better than that: check on a real phone before trusting it.
  */
 class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> Long) : Phone, Audio, Car, Options {
-    enum class Screen { CLOSED, CHAT, NEW_CHAT, PROJECT, SESSION, VOICE, PAUSED }
+    enum class Screen { CLOSED, CHAT, NEW_CHAT, PROJECT, SESSION, PROJECT_LIST, VOICE, PAUSED }
 
     /** Told about Claude's screen and about opening it, like the real one. */
     lateinit var talk: Talk
@@ -23,6 +23,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     override var screenOn = true
     override var autoResume = true
     override var pinned = emptyList<Project>()
+    override var listed = emptyList<Project>()
     override var inPhoneCall = false
     var inCar = true
     var handsFree = true
@@ -37,6 +38,18 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     var projectName = "Boat plans"
     var projectHasVoiceButton = false
     var ignoredSessionPresses = 0
+
+    /** Claude's own list of projects, a few rows at a time. */
+    var projects = listOf("Boat plans")
+    var rowsInView = 4
+    var firstRow = 0
+    var listsLoad = true
+    var projectsHaveThreads = true
+    var tabsShown = false
+
+    /** How long a project chosen in the list stays blank. */
+    var pageLoadTime = 0L
+    private var pageReadyAt = 0L
     var ignoredVoicePresses = 0
     var endButtonHasName = true
     var bannerIsButton = true
@@ -86,6 +99,8 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     var voiceStartedFrom: Screen? = null
         private set
     var openedProject: Project? = null
+        private set
+    var openedRow: String? = null
         private set
     var backs = 0
         private set
@@ -197,8 +212,25 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
                 sessionPresses++
                 if (sessionPresses > ignoredSessionPresses) later(800) { show(Screen.SESSION) }
             }
+            Control.PROJECTS -> later(300) { show(Screen.PROJECT_LIST) }
+            is String -> {
+                openedRow = node.source as String
+                projectName = node.source as String
+                later(900) {
+                    pageReadyAt = now() + pageLoadTime
+                    show(Screen.PROJECT)
+                }
+            }
             else -> throw AssertionError("pressed the wrong thing: '${node.text}' '${node.label}'")
         }
+        return true
+    }
+
+    override fun scroll(node: UiNode, forward: Boolean): Boolean {
+        if (screen != Screen.PROJECT_LIST) return false
+        val next = (firstRow + if (forward) rowsInView - 1 else 1 - rowsInView).coerceIn(0, maxOf(0, projects.size - rowsInView))
+        if (next == firstRow) return false
+        firstRow = next
         return true
     }
 
@@ -212,23 +244,26 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
 
     override fun goBack() {
         backs++
-        if (closesOnBack) hangUp()
+        if (screen == Screen.PROJECT) show(Screen.PROJECT_LIST)
+        else if (closesOnBack) hangUp()
     }
 
     override fun keepAwake(on: Boolean) {
         keptAwake = on
     }
 
-    private enum class Control { BANNER, END, VOICE, SESSION }
+    private enum class Control { BANNER, END, VOICE, SESSION, PROJECTS }
 
     override fun claudeScreen(): ClaudeScreen {
         screenReads++
         val screen = seenScreen
         if (screen == Screen.CLOSED || hidden) return ClaudeScreen()
         val root = UiNode(right = 1080, bottom = 2424)
+        if (screen == Screen.PROJECT_LIST) return ClaudeScreen(listOf(root.apply { addProjectList() }))
+        if (screen == Screen.PROJECT && now() < pageReadyAt) return ClaudeScreen(listOf(root))
         if (screen == Screen.PROJECT || screen == Screen.SESSION) {
             if (screen == Screen.PROJECT) root.addProjectPage()
-            if (screen == Screen.SESSION || (projectHasVoiceButton && openedProject?.threaded != true)) root.addChatControls()
+            if (screen == Screen.SESSION || (projectHasVoiceButton && !threads)) root.addChatControls()
             return ClaudeScreen(listOf(root))
         }
         val quote = "Earlier you said Claude showed \"$BANNER\" and then asked for an unlock, with or without music"
@@ -243,6 +278,8 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
         else root.addVoiceMode(paused = screen == Screen.PAUSED)
         return ClaudeScreen(listOf(root))
     }
+
+    private val threads get() = openedProject?.threaded ?: projectsHaveThreads
 
     /** As seen on a Pixel 10 Pro XL with Claude 1.261223.19. */
     private fun UiNode.addThreadedProjectPage() {
@@ -260,7 +297,7 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
     }
 
     private fun UiNode.addProjectPage() {
-        if (openedProject?.threaded == true) return addThreadedProjectPage()
+        if (threads) return addThreadedProjectPage()
         add(UiNode(projectName, left = 54, top = 200, right = 700, bottom = 280))
         add(UiNode("New chat", clickable = true, left = 54, top = 600, right = 1026, bottom = 700))
         if (projectHasVoiceButton) return
@@ -270,7 +307,25 @@ class SimulatedPhone(private val scope: CoroutineScope, private val now: () -> L
         )
     }
 
+    /** As seen on a Pixel 10 Pro XL with Claude 1.261230.19. A row is one button with no text of its own. */
+    private fun UiNode.addProjectList() {
+        add(UiNode("Projects", left = 54, top = 330, right = 400, bottom = 420))
+        add(UiNode(label = "Search projects", clickable = true, left = 779, top = 183, right = 911, bottom = 315))
+        add(UiNode(label = "Projects", left = 324, top = 2184, right = 540, bottom = 2316))
+        val list = UiNode(scrollable = projects.size > rowsInView, top = 495, right = 1080, bottom = 2030)
+        add(list)
+        if (!listsLoad) return
+        projects.drop(firstRow).take(rowsInView).forEachIndexed { i, name ->
+            val top = 650 + 139 * i
+            val label = "$name, Pinned, Private project, ${now() / 60_000 % 60} minutes ago"
+            list.add(UiNode(label = label, clickable = true, left = 33, top = top, right = 1047, bottom = top + 139, source = name))
+        }
+    }
+
     private fun UiNode.addChatControls() {
+        if (tabsShown) {
+            add(UiNode(label = "Projects", clickable = true, left = 324, top = 2350, right = 540, bottom = 2420, source = Control.PROJECTS))
+        }
         add(UiNode(label = "Attach", clickable = true, left = 60, top = 2200, right = 180, bottom = 2320))
         val voice =
             UiNode(clickable = true, left = 900, top = 2200, right = 1020, bottom = 2320, source = Control.VOICE)

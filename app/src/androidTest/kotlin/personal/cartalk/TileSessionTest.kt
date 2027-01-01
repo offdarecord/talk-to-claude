@@ -14,6 +14,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import personal.cartalk.core.Project
+import personal.cartalk.core.ProjectList
 import personal.cartalk.core.SimulatedPhone
 import personal.cartalk.core.Talk
 
@@ -31,7 +32,9 @@ class TileSessionTest {
             phone.talk = Talk(phone, phone, phone, phone, scope, SystemClock::elapsedRealtime) {}
             phone.androidAutoGrabsFirst = false
             phone.openVoice()
-            tile = TileSession(instrumentation.targetContext, phone.talk, phone)
+            val projects =
+                ProjectList(phone, phone, phone, scope, SystemClock::elapsedRealtime, { phone.talk.busy }) {}
+            tile = TileSession(instrumentation.targetContext, phone.talk, phone, projects)
             controller = MediaController(instrumentation.targetContext, tile.token)
         }
     }

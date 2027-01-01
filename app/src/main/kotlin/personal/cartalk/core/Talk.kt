@@ -81,11 +81,17 @@ class Talk(
         var lastRetryAt: Long? = null
         var talkingSince = startedAt
 
-        /** The project's page was seen, so its name and link are right. */
+        /** The project's page was seen, so its name is right, and its link if it has one. */
         var projectFound = false
 
         /** "New session" was pressed on the project's page, so an empty chat is one in that project. */
         var sessionAsked = false
+
+        /** The way to a project that is only known by its name in Claude's list. */
+        val tab = ProjectsTab(phone, now)
+        var rowPressedAt: Long? = null
+        var nextRowPress = Long.MIN_VALUE
+        var listEndedAt: Long? = null
 
         /** Claude has been heard, so from then on silence means it's gone. */
         var heard = false
@@ -114,8 +120,13 @@ class Talk(
         /** The part of the screen where voice mode may be started, or null if it isn't there yet. */
         fun target(screen: ClaudeScreen): ClaudeScreen? = when {
             project != null -> {
-                val page =
-                    if (project.threaded) screen.threadedProjectPage(project.name) else screen.projectPage(project.name)
+                val page = when {
+                    project.threaded -> screen.threadedProjectPage(project.name)
+                    !project.listed -> screen.projectPage(project.name)
+                    // The list doesn't say which kind it is. Trust the plainer page only after choosing it there.
+                    else -> screen.threadedProjectPage(project.name)
+                        ?: if (rowPressedAt != null && screen.projectList == null) screen.projectPage(project.name) else null
+                }
                 if (page != null) projectFound = true
                 page ?: if (sessionAsked) screen.emptyChat else null
             }
@@ -130,7 +141,12 @@ class Talk(
     fun start(fresh: Boolean, project: Project? = null) {
         if (busy) return
         // The project's name stays out of the log, which can be shared.
-        log("Start, " + if (project != null) "pinned project" else if (fresh) "new chat" else "current chat")
+        val what = when {
+            project != null -> if (project.listed) "listed project" else "pinned project"
+            fresh -> "new chat"
+            else -> "current chat"
+        }
+        log("Start, $what")
         val trouble = when {
             !phone.claudeInstalled -> "The Claude app isn't installed"
             !phone.helperOn -> "When parked, turn on the helper in Talk to Claude"
@@ -145,7 +161,11 @@ class Talk(
         policy.reset(now())
         set(Phase.STARTING, "Opening Claude")
         phone.keepAwake(true)
-        val how = if (project != null) Opening.PROJECT else if (fresh) Opening.NEW_CHAT else Opening.CURRENT_CHAT
+        val how = when {
+            project != null && !project.listed -> Opening.PROJECT
+            project == null && fresh -> Opening.NEW_CHAT
+            else -> Opening.CURRENT_CHAT
+        }
         if (!phone.open(how, project)) return problem(CANT_OPEN)
         replaceJob { converse(chat) }
     }
@@ -219,7 +239,11 @@ class Talk(
         var sessionAttempts = 0
         var nextSessionAttempt = chat.startedAt
         var nextAttempt = chat.startedAt
-        val giveUpAfter = if (chat.project != null) GIVE_UP_ON_PROJECT_AFTER else GIVE_UP_AFTER
+        val giveUpAfter = when {
+            chat.project == null -> GIVE_UP_AFTER
+            chat.project.listed -> GIVE_UP_ON_LIST_AFTER
+            else -> GIVE_UP_ON_PROJECT_AFTER
+        }
         while (true) {
             delay(TICK)
             if (chat.disconnected()) {
@@ -243,12 +267,22 @@ class Talk(
                 log("Gave up starting. Buttons:\n" + screen.describeButtons())
                 if (chat.project != null) log("Project's page was seen: ${chat.projectFound}")
                 if (chat.voice.pending) close("Stopping Claude", "Couldn't confirm voice mode")
-                else if (chat.project != null && !chat.projectFound) problem(NO_PROJECT)
+                else if (chat.project != null && !chat.projectFound) problem(noProject(chat.project))
                 else problem("Claude opened, but voice mode didn't start")
                 return false
             }
-            if (openFor == null || openFor <= LET_CHAT_LOAD || chat.voice == Voice.ASSISTANT || screen.voiceOpen) continue
-            val target = chat.target(screen) ?: continue
+            if (openFor == null || openFor <= LET_CHAT_LOAD || chat.voice == Voice.ASSISTANT) continue
+            val listed = chat.project?.takeIf { it.listed && chat.voice == Voice.NONE }
+            if (screen.voiceOpen && listed == null) continue
+            val target = if (screen.voiceOpen) null else chat.target(screen)
+            if (target == null) {
+                if (listed != null && !chat.sessionAsked && !findInList(chat, listed, screen)) {
+                    log("The project isn't in Claude's list")
+                    problem(noProject(listed))
+                    return false
+                }
+                continue
+            }
 
             // Android can accept a click that Claude ignores. Retry only while the requested composer
             // still shows its voice button, before we've ever seen or heard voice mode.
@@ -294,6 +328,28 @@ class Talk(
             }
         }
     }
+
+    /** One step towards a project that is opened through Claude's list. False if it isn't there. */
+    private fun findInList(chat: Chat, project: Project, screen: ClaudeScreen): Boolean {
+        // The project's page is loading. Don't take it for a wrong one and leave it.
+        val pressedAt = chat.rowPressedAt
+        if (pressedAt != null && screen.projectList == null && now() - pressedAt < LET_PAGE_LOAD) return true
+        if (!chat.tab.reached(screen)) return !chat.tab.lost
+        if (now() < chat.nextRowPress) return true
+        chat.nextRowPress = now() + PRESS_ROW_AFTER
+        val row = screen.projectList?.row(project.name)
+        if (row != null) {
+            chat.listEndedAt = null
+            if (phone.press(row)) chat.rowPressedAt = now()
+            return true
+        }
+        if (chat.tab.scroll(screen)) return true
+        // The rows may still be loading.
+        val since = chat.listEndedAt ?: now().also { chat.listEndedAt = it }
+        return now() - since < LET_LIST_LOAD
+    }
+
+    private fun noProject(project: Project) = if (project.listed) NOT_LISTED else NO_PROJECT
 
     /** A hang-up always ends this session, even when it happens shortly after launch. */
     private suspend fun follow(chat: Chat) {
@@ -549,6 +605,9 @@ class Talk(
 
         /** Longer, because there can be two pages to load. */
         const val GIVE_UP_ON_PROJECT_AFTER = 24000L
+
+        /** Longer still, because the list may need scrolling. */
+        const val GIVE_UP_ON_LIST_AFTER = 45000L
         const val CLOSE_TIMEOUT = 11000L
 
         /** Claude may still show the previous chat for a moment. Don't press the voice button in that one. */
@@ -558,6 +617,10 @@ class Talk(
         const val QUIET_END = 25000L
         const val MAX_LENGTH = 2 * 60 * 60 * 1000L
 
+        const val PRESS_ROW_AFTER = 1000L
+        const val LET_PAGE_LOAD = 6000L
+        const val LET_LIST_LOAD = 5000L
+        const val NOT_LISTED = "Couldn't find that project in Claude. Refresh the list"
         const val NO_PROJECT = "Couldn't find that project. When parked, check its name and link"
         const val CANT_OPEN = "Android wouldn't open Claude"
     }

@@ -6,6 +6,7 @@ class UiNode(
     val label: String = "",
     val clickable: Boolean = false,
     val enabled: Boolean = true,
+    val scrollable: Boolean = false,
     val left: Int = 0,
     val top: Int = 0,
     val right: Int = 0,
